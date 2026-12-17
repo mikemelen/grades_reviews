@@ -1,0 +1,32 @@
+<?php
+/**
+ * @file
+ * Adds a "Grades.com review widget" block for layouts.
+ */
+
+/**
+ * The script that draws every Grades.com widget on a page.
+ */
+define('GRADES_REVIEWS_LOADER_URL', 'https://app.grades.com/embed/widget.js');
+
+/**
+ * Implements hook_autoload_info().
+ */
+function grades_reviews_autoload_info() {
+  return array(
+    'GradesReviewsWidgetCode' => 'includes/grades_reviews.widget_code.inc',
+    'GradesReviewsWidgetBlock' => 'includes/grades_reviews.block.inc',
+  );
+}
+
+/**
+ * Implements hook_block_info().
+ */
+function grades_reviews_block_info() {
+  $blocks['widget'] = array(
+    'info' => t('Grades.com review widget'),
+    'description' => t('Shows your reviews and star ratings with a widget from Grades.com.'),
+    'class' => 'GradesReviewsWidgetBlock',
+  );
+  return $blocks;
+}

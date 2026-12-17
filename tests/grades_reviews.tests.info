@@ -1,0 +1,11 @@
+[GradesReviewsWidgetCodeTestCase]
+name = Grades.com widget code parsing
+description = Keeps only the widget settings from pasted code and rebuilds it safely.
+group = Grades.com Reviews
+file = grades_reviews.test
+
+[GradesReviewsWidgetBlockTestCase]
+name = Grades.com review widget block
+description = Places the block, refuses other code, and checks the printed widget and loader.
+group = Grades.com Reviews
+file = grades_reviews.test

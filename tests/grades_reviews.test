@@ -1,0 +1,157 @@
+<?php
+/**
+ * @file
+ * Tests for the Grades.com Reviews module.
+ */
+
+/**
+ * Tests GradesReviewsWidgetCode without a database.
+ */
+class GradesReviewsWidgetCodeTestCase extends BackdropUnitTestCase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp() {
+    parent::setUp();
+    require_once dirname(__FILE__) . '/../includes/grades_reviews.widget_code.inc';
+  }
+
+  /**
+   * Code without a valid widget gives no settings.
+   */
+  public function testRefusesOtherCode() {
+    $refused = array(
+      'empty' => '',
+      'script only' => '<script>alert(1)</script>',
+      'plain text' => 'Hello',
+      'no key' => '<div data-grades-widget="carousel"></div>',
+      'bad type' => '<div data-grades-widget="Carousel1" data-key="demo"></div>',
+      'type too long' => '<div data-grades-widget="' . str_repeat('a', 31) . '" data-key="demo"></div>',
+      'bad key' => '<div data-grades-widget="grid" data-key="de mo"></div>',
+      'key too long' => '<div data-grades-widget="grid" data-key="' . str_repeat('k', 121) . '"></div>',
+      'quote in key' => '<div data-grades-widget="grid" data-key="a&quot;b"></div>',
+    );
+    foreach ($refused as $label => $code) {
+      $this->assertIdentical(GradesReviewsWidgetCode::parse($code), array(), 'Refused: ' . $label);
+    }
+  }
+
+  /**
+   * Only data attributes of the first widget element are kept.
+   */
+  public function testKeepsOnlyWidgetSettings() {
+    $code = "<p>Intro</p>\r\n<div data-grades-widget=\"carousel\" data-key=\"demo\" data-theme=\"dark\" onclick=\"alert(1)\" style=\"x\" id=\"w\" data-label=\"A &quot;quoted&quot; &lt;b&gt;\"></div>"
+      . '<div data-grades-widget="grid" data-key="second"></div>'
+      . '<script src="https://example.com/evil.js"></script><style>body{}</style>';
+    $this->assertIdentical(GradesReviewsWidgetCode::parse($code), array(
+      'grades-widget' => 'carousel',
+      'key' => 'demo',
+      'theme' => 'dark',
+      'label' => 'A "quoted" <b>',
+    ), 'Data attributes kept, everything else dropped.');
+
+    $showcase = GradesReviewsWidgetCode::parse('<span data-grades-widget="pill" data-showcase="Sc_1-a"></span>');
+    $this->assertIdentical($showcase, array('grades-widget' => 'pill', 'showcase' => 'Sc_1-a'), 'A showcase id works instead of a key.');
+
+    $long = GradesReviewsWidgetCode::parse('<div data-grades-widget="list" data-key="k" data-note="' . str_repeat('n', 501) . '" data-1bad="x" data-ok-2="y"></div>');
+    $this->assertIdentical($long, array('grades-widget' => 'list', 'key' => 'k', 'ok-2' => 'y'), 'Long values and odd names are dropped.');
+  }
+
+  /**
+   * Stored settings rebuild into safe code and attributes.
+   */
+  public function testBuild() {
+    $settings = array('grades-widget' => 'carousel', 'key' => 'demo', 'label' => 'A "quoted" <b>');
+    $built = GradesReviewsWidgetCode::build($settings);
+    $this->assertIdentical($built, '<div data-grades-widget="carousel" data-key="demo" data-label="A &quot;quoted&quot; &lt;b&gt;"></div>', 'Code is rebuilt with escaped values.');
+    $this->assertIdentical(GradesReviewsWidgetCode::parse($built), $settings, 'Rebuilt code parses back to the same settings.');
+    $this->assertIdentical(GradesReviewsWidgetCode::build(array()), '', 'No settings, no code.');
+
+    $attributes = GradesReviewsWidgetCode::attributes($settings + array('on click' => 'x', 'Bad' => 'y', 'list' => array('z')));
+    $this->assertIdentical($attributes, array(
+      'class' => array('grades-widget'),
+      'data-grades-widget' => 'carousel',
+      'data-key' => 'demo',
+      'data-label' => 'A "quoted" <b>',
+    ), 'Only data attributes are printed.');
+
+    $this->assertIdentical(GradesReviewsWidgetCode::tag(array('grades-widget' => 'pill')), 'span', 'The pill is a span.');
+    $this->assertIdentical(GradesReviewsWidgetCode::tag($settings), 'div', 'Other widgets are a div.');
+  }
+
+}
+
+/**
+ * Tests placing the block, refusing other code, and the printed widget.
+ */
+class GradesReviewsWidgetBlockTestCase extends BackdropWebTestCase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp() {
+    parent::setUp('grades_reviews');
+  }
+
+  /**
+   * Adds a widget block to a region of the default layout through the form.
+   *
+   * The layout is kept in the editor until "Save layout" is pressed.
+   */
+  protected function addWidget($region, $code) {
+    $this->backdropPost('admin/structure/layouts/manage/default/add-block/editor/' . $region . '/grades_reviews:widget', array('code' => $code), t('Add block'));
+  }
+
+  /**
+   * Places the block through the form and reads the page as a visitor.
+   */
+  public function testBlock() {
+    $this->backdropLogin($this->backdropCreateUser(array('administer layouts')));
+
+    $this->addWidget('sidebar', '<script>alert(1)</script>');
+    $this->assertText('This is not a Grades.com widget code.', 'Other code is refused.');
+
+    $code = '<div data-grades-widget="carousel" data-key="demo" data-theme="dark" onclick="alert(1)" data-label="A &quot;quoted&quot; &lt;b&gt;"></div>'
+      . '<script src="https://example.com/evil.js"></script>';
+    $this->addWidget('sidebar', $code);
+    $this->addWidget('content', '<span data-grades-widget="pill" data-key="demo"></span>');
+    $this->backdropPost(NULL, array(), t('Save layout'));
+
+    $layout = layout_load('default');
+    $widgets = array();
+    foreach ($layout->content as $uuid => $block) {
+      if ($block->plugin === 'grades_reviews:widget') {
+        $widgets[$uuid] = $block->settings['block_settings']['widget'];
+      }
+    }
+    $this->assertEqual(count($widgets), 2, 'Both widget blocks were saved.');
+    $first = reset($widgets);
+    $this->assertIdentical($first, array(
+      'grades-widget' => 'carousel',
+      'key' => 'demo',
+      'theme' => 'dark',
+      'label' => 'A "quoted" <b>',
+    ), 'Only the widget settings were stored.');
+
+    $this->backdropGet('admin/structure/layouts/manage/default/configure-block/editor/' . key($widgets));
+    $this->assertFieldByName('code', '<div data-grades-widget="carousel" data-key="demo" data-theme="dark" data-label="A &quot;quoted&quot; &lt;b&gt;"></div>', 'The form shows the stored settings without scripts.');
+
+    $this->backdropLogout();
+    $this->backdropGet('user');
+    $carousel = $this->xpath('//div[contains(@class, "grades-widget") and @data-grades-widget="carousel"]');
+    $this->assertEqual(count($carousel), 1, 'The carousel widget is printed.');
+    if ($carousel) {
+      $this->assertEqual((string) $carousel[0]['data-key'], 'demo', 'The key is printed.');
+      $this->assertEqual((string) $carousel[0]['data-label'], 'A "quoted" <b>', 'The label is escaped.');
+      $this->assertFalse(isset($carousel[0]['onclick']), 'Event handlers are not printed.');
+    }
+    $pill = $this->xpath('//span[contains(@class, "grades-widget") and @data-grades-widget="pill"]');
+    $this->assertEqual(count($pill), 1, 'The pill widget is printed as a span.');
+    $loaders = $this->xpath('//script[@src=:src]', array(':src' => GRADES_REVIEWS_LOADER_URL));
+    $this->assertEqual(count($loaders), 1, 'The loader is added once for two widgets.');
+    $this->assertNoRaw('evil.js', 'Pasted scripts are not printed.');
+    $this->assertNoRaw('alert(1)', 'Pasted event handlers are not printed.');
+  }
+
+}

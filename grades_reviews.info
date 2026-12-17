@@ -1,0 +1,9 @@
+name = Grades.com Reviews
+description = Shows your Google reviews and star ratings in any layout region with a review widget from Grades.com.
+type = module
+backdrop = 1.x
+package = Content
+tags[] = Reviews
+tags[] = Blocks
+tags[] = Widgets
+configure = admin/structure/layouts
